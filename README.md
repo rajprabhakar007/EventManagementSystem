@@ -62,6 +62,7 @@ The system also supports image uploads via Cloudinary and ensures secure authent
 
 ## 📁 Project Structure
 
+```bash
 EVENTMANAGEMENTSYSTEM/
 │
 ├── Backend/
