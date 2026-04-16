@@ -1,4 +1,5 @@
 # 🎉 Event Management System
+🚀 **Live Demo:** https://eventmanagementsystem-rajprabhakar.onrender.com
 
 A full-stack Event Management System where users can explore and book events, while organizers can create and manage events with image uploads.
 
