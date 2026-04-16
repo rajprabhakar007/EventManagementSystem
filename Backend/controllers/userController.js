@@ -1,52 +1,72 @@
 import User from '../models/users.js';
-import dotenv from "dotenv";
-
-
-dotenv.config();
 import jwt from 'jsonwebtoken';
-const secretKey = process.env.JWT_SECRET;
 import bcrypt from "bcrypt";
-const createUser = async (req, res) => {
+
+const secretKey = process.env.JWT_SECRET;
+
+// ✅ Detect environment
+const isProduction = process.env.NODE_ENV === "production";
+
+// ✅ Common cookie options
+const cookieOptions = {
+  httpOnly: true,
+  secure: isProduction,              // MUST be true in production
+  sameSite: isProduction ? "None" : "Lax", // None for cross-site
+};
+
+// ================= REGISTER =================
+export const createUser = async (req, res) => {
   try {
     const user = new User(req.body);
-    let existing_user = await User.findOne({ email: user.email });
+
+    const existing_user = await User.findOne({ email: user.email });
     if (existing_user) {
       return res.status(400).json({ message: "Email already exists" });
     }
+
     await user.save();
-    const accessToken = jwt.sign({ id: user._id, email: user.email, role: user.role }, process.env.JWT_SECRET, { expiresIn: '5m' });
-    const refreshToken = jwt.sign({ id: user._id, email: user.email, role: user.role }, process.env.JWT_SECRET, { expiresIn: '7d' });
+
+    const accessToken = jwt.sign(
+      { _id: user._id, email: user.email, role: user.role },
+      secretKey,
+      { expiresIn: "15m" }
+    );
+
+    const refreshToken = jwt.sign(
+      { _id: user._id },
+      secretKey,
+      { expiresIn: "7d" }
+    );
+
     res.cookie("accessToken", accessToken, {
-      httpOnly: true,
-      secure: false, // true in production (HTTPS)
-      sameSite: "strict",
-      maxAge: 24 * 60 * 60 * 1000 // expires after 1 day
-    })
+      ...cookieOptions,
+      maxAge: 15 * 60 * 1000,
+    });
+
     res.cookie("refreshToken", refreshToken, {
-      httpOnly: true,
-      secure: false, // true in production (HTTPS)
-      sameSite: "strict",
-      maxAge: 7 * 24 * 60 * 60 * 1000 // expires after 1 day
-    })
+      ...cookieOptions,
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
+
     res.status(200).json({
-      message: "Login successful",
+      message: "User registered successfully",
       user: {
         _id: user._id,
         email: user.email,
         role: user.role,
       },
     });
+
   } catch (err) {
-    console.error("ERROR:", err); // 👈 MUST ADD
+    console.error("ERROR:", err);
     res.status(500).json({ error: err.message });
   }
-}
+};
 
-// login
-const loginUser = async (req, res) => {
+// ================= LOGIN =================
+export const loginUser = async (req, res) => {
   try {
     const { email, password } = req.body;
-
 
     const user = await User.findOne({ email });
     if (!user) {
@@ -54,35 +74,29 @@ const loginUser = async (req, res) => {
     }
 
     const isMatch = await bcrypt.compare(password, user.password);
-
     if (!isMatch) {
       return res.status(401).json({ message: "Invalid credentials" });
     }
 
     const accessToken = jwt.sign(
       { _id: user._id, email: user.email, role: user.role },
-      process.env.JWT_SECRET,
+      secretKey,
       { expiresIn: "15m" }
     );
 
     const refreshToken = jwt.sign(
       { _id: user._id },
-      process.env.JWT_SECRET,
+      secretKey,
       { expiresIn: "7d" }
     );
 
-
     res.cookie("accessToken", accessToken, {
-      httpOnly: true,
-      secure: false, // true in production
-      sameSite: "strict",
-      maxAge: 15 * 60 * 1000, // match 15 min
+      ...cookieOptions,
+      maxAge: 15 * 60 * 1000,
     });
 
     res.cookie("refreshToken", refreshToken, {
-      httpOnly: true,
-      secure: false,
-      sameSite: "strict",
+      ...cookieOptions,
       maxAge: 7 * 24 * 60 * 60 * 1000,
     });
 
@@ -100,8 +114,9 @@ const loginUser = async (req, res) => {
     res.status(500).json({ message: "Login unsuccessful" });
   }
 };
-//refresh token
-const refreshToken = async (req, res) => {
+
+// ================= REFRESH TOKEN =================
+export const refreshToken = async (req, res) => {
   const token = req.cookies.refreshToken;
 
   if (!token) {
@@ -109,29 +124,21 @@ const refreshToken = async (req, res) => {
   }
 
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const decoded = jwt.verify(token, secretKey);
 
-    // 🔥 Fetch user (recommended)
     const user = await User.findById(decoded._id);
-
     if (!user) {
       return res.status(404).json({ message: "User not found" });
     }
 
-    const accessToken = jwt.sign(
-      {
-        _id: user._id,
-        email: user.email,
-        role: user.role,
-      },
-      process.env.JWT_SECRET,
+    const newAccessToken = jwt.sign(
+      { _id: user._id, email: user.email, role: user.role },
+      secretKey,
       { expiresIn: "15m" }
     );
 
-    res.cookie("accessToken", accessToken, {
-      httpOnly: true,
-      secure: false,
-      sameSite: "strict",
+    res.cookie("accessToken", newAccessToken, {
+      ...cookieOptions,
       maxAge: 15 * 60 * 1000,
     });
 
@@ -143,24 +150,14 @@ const refreshToken = async (req, res) => {
   }
 };
 
-const fetchUserDetails = async (req, res) => {
-  const user = await User.findById(req.user.id).select("-password");
-  console.log(user);
-  res.json(user);
-}
-
-
+// ================= GET ME =================
 export const getMe = async (req, res) => {
   try {
-
     const user = await User.findById(req.user._id).select("-password");
 
     if (!user) {
-      return res.status(404).json({
-        message: "User not found",
-      });
+      return res.status(404).json({ message: "User not found" });
     }
-
 
     res.status(200).json({
       success: true,
@@ -173,29 +170,15 @@ export const getMe = async (req, res) => {
     });
 
   } catch (error) {
-    res.status(500).json({
-      message: "Server error",
-    });
+    res.status(500).json({ message: "Server error" });
   }
 };
 
+// ================= LOGOUT =================
 export const logoutUser = (req, res) => {
   try {
-
-    res.clearCookie("accessToken", {
-      httpOnly: true,
-      secure: false,
-      sameSite: "strict",
-      path: "/",
-    });
-
-    // ✅ Clear refresh token
-    res.clearCookie("refreshToken", {
-      httpOnly: true,
-      secure: false,
-      sameSite: "strict",
-      path: "/",
-    });
+    res.clearCookie("accessToken", cookieOptions);
+    res.clearCookie("refreshToken", cookieOptions);
 
     res.status(200).json({
       success: true,
@@ -204,12 +187,6 @@ export const logoutUser = (req, res) => {
 
   } catch (error) {
     console.error("Logout Error:", error);
-
-    res.status(500).json({
-      success: false,
-      message: "Server Error",
-    });
+    res.status(500).json({ message: "Server Error" });
   }
 };
-
-export default { createUser, refreshToken, loginUser, fetchUserDetails, getMe, logoutUser };
